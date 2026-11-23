@@ -20,5 +20,11 @@ type UserResponse struct {
 }
 
 type UserUpdateRequest struct {
-	Email string `json:"email"`
+	Username *string `json:"username"`
+	Email    string  `json:"email"`
+}
+
+type UsernameAvailabilityResponse struct {
+	Username  string `json:"username"`
+	Available bool   `json:"available"`
 }

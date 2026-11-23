@@ -4,10 +4,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 
+	"auth_service/internal/domain"
 	"auth_service/internal/domain/dto"
 	"auth_service/internal/security"
 	"auth_service/internal/services"
@@ -51,6 +53,7 @@ func NewAuthController(
 
 func (c *AuthController) Route(rg *gin.RouterGroup) {
 	authGroup := rg.Group("/auth")
+	authGroup.GET("/check-username", c.CheckUsername)
 	authGroup.POST("/register", c.Register)
 	authGroup.POST("/login", c.Login)
 	authGroup.POST("/refresh", c.Refresh)
@@ -61,6 +64,7 @@ func (c *AuthController) Route(rg *gin.RouterGroup) {
 	protected.Use(middleware.RequireAudience("auth-service"))
 	protected.Use(middleware.RequirePrincipalType("user"))
 	protected.GET("/me", c.Me)
+	protected.PATCH("/me", c.UpdateMe)
 	protected.POST("/check-permission", c.CheckPermission)
 	protected.GET("/permissions", c.GetPermissions)
 	protected.POST("/logout", c.Logout)
@@ -218,6 +222,35 @@ func newOAuthState() (string, error) {
 		return "", fmt.Errorf("generate secure OAuth state: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(randomBytes), nil
+}
+
+// CheckUsername godoc
+// @Summary Check username availability
+// @Description Check whether a username can be used for registration
+// @Tags Auth
+// @Produce json
+// @Param username query string true "Username to check"
+// @Success 200 {object} UsernameAvailabilityResponse
+// @Failure 400 {object} ErrorResponse
+// @Failure 500 {object} ErrorResponse
+// @Router /api/v1/auth/check-username [get]
+func (c *AuthController) CheckUsername(ctx *gin.Context) {
+	username := ctx.Query("username")
+	available, err := c.authUsecase.CheckUsername(ctx.Request.Context(), username)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidUsername) {
+			JSONError(ctx, http.StatusBadRequest, err.Error())
+			return
+		}
+		c.logger.Error(middleware.GetCorrelationID(ctx), "", "anonymous", "username availability check failed: "+err.Error())
+		JSONError(ctx, http.StatusInternalServerError, "unable to check username availability")
+		return
+	}
+
+	JSONOK(ctx, "username availability checked", dto.UsernameAvailabilityResponse{
+		Username:  username,
+		Available: available,
+	})
 }
 
 // Register godoc
@@ -410,6 +443,53 @@ func (c *AuthController) Me(ctx *gin.Context) {
 	}
 
 	JSONOK(ctx, "user profile retrieved", resp)
+}
+
+// UpdateMe updates account fields that belong to the authenticated user.
+func (c *AuthController) UpdateMe(ctx *gin.Context) {
+	correlationID := middleware.GetCorrelationID(ctx)
+	claimsRaw, ok := ctx.Get("jwt_claims")
+	if !ok {
+		JSONError(ctx, http.StatusUnauthorized, "missing jwt claims")
+		return
+	}
+	claims, ok := claimsRaw.(*pkg.Claims)
+	if !ok {
+		JSONError(ctx, http.StatusUnauthorized, "invalid jwt claims")
+		return
+	}
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		JSONError(ctx, http.StatusUnauthorized, "invalid user in token")
+		return
+	}
+
+	var req dto.UserUpdateRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		JSONError(ctx, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Username == nil {
+		JSONError(ctx, http.StatusBadRequest, "username is required")
+		return
+	}
+
+	resp, err := c.authUsecase.UpdateUserAccount(ctx.Request.Context(), userID, req)
+	if err != nil {
+		c.logger.Warn(correlationID, "", "", "failed to update own account: "+err.Error())
+		if errors.Is(err, domain.ErrInvalidUsername) {
+			JSONError(ctx, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errors.Is(err, domain.ErrUsernameAlreadyExists) {
+			JSONError(ctx, http.StatusConflict, err.Error())
+			return
+		}
+		JSONError(ctx, http.StatusInternalServerError, "unable to update account")
+		return
+	}
+
+	JSONOK(ctx, "user account updated", resp)
 }
 
 // CheckPermission godoc

@@ -155,6 +155,7 @@ Contoh claims minimal:
 
 ### Public / OAuth endpoints
 
+* `GET /api/v1/auth/check-username?username={username}` — cek ketersediaan username sebelum registrasi
 * `GET /auth/google` — memulai login Google OpenID Connect
 * `GET /auth/google/callback` — callback Google (redirect URI: `http://localhost:7000/auth/google/callback`)
 * `POST /api/v1/oauth/token` — client credentials; password grant ditolak
@@ -167,7 +168,7 @@ Contoh claims minimal:
 * `GET  /api/v1/users` — list users
 * `GET  /api/v1/users/{id}`
 * `POST /api/v1/users` — create user
-* `PUT  /api/v1/users/{id}` — update user
+* `PUT  /api/v1/users/{id}` — update email dan/atau username unik
 * `DELETE /api/v1/users/{id}` — deactivate user
 * `GET  /api/v1/roles`
 * `POST /api/v1/roles`

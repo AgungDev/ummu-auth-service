@@ -23,6 +23,16 @@
       "value": "arjun0nur@gmail.com"
     },
     {
+      "key": "username_to_check",
+      "value": "candidate_user",
+      "type": "string"
+    },
+    {
+      "key": "new_username",
+      "value": "alice_updated",
+      "type": "string"
+    },
+    {
       "key": "user_id",
       "value": ""
     },
@@ -170,6 +180,34 @@
             },
             "url": "{{baseUrl}}/api/v1/auth/register"
           }
+        },
+        {
+          "name": "Check username availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/check-username?username={{username_to_check}}",
+            "description": "Public endpoint. Returns HTTP 200 with data.available true or false. Username must contain 1-64 characters and cannot be whitespace only."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Username availability check succeeds', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Response reports availability without user details', function () {",
+                  "    pm.expect(body.success).to.eql(true);",
+                  "    pm.expect(body.data.username).to.eql(pm.collectionVariables.get('username_to_check'));",
+                  "    pm.expect(body.data.available).to.be.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Login",
@@ -445,6 +483,46 @@
                   }
                 }
               }
+            },
+            {
+              "name": "Update user username",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{access_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/v1/users/{{user_id}}",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"{{new_username}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Requires user:update. Use a unique username of 1-64 characters; a username owned by another user returns HTTP 409."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Username update succeeds', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
             },
             {
               "name": "Delete user",

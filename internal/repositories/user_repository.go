@@ -4,8 +4,10 @@ import (
 	"auth_service/internal/domain"
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
@@ -95,7 +97,13 @@ func (r *userRepository) FindAll(ctx context.Context) ([]domain.User, error) {
 
 // Update updates an existing user
 func (r *userRepository) Update(ctx context.Context, id uuid.UUID, user *domain.User) error {
-	return r.db.WithContext(ctx).Model(&domain.User{}).Where("id = ?", id).Updates(user).Error
+	err := r.db.WithContext(ctx).Model(&domain.User{}).Where("id = ?", id).Updates(user).Error
+	var postgresError *pgconn.PgError
+	if errors.As(err, &postgresError) && postgresError.Code == "23505" &&
+		strings.Contains(postgresError.ConstraintName, "username") {
+		return domain.ErrUsernameAlreadyExists
+	}
+	return err
 }
 
 // Delete deletes a user by ID

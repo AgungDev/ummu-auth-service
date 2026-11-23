@@ -1,9 +1,73 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+
+	"auth_service/internal/domain"
+	"auth_service/internal/domain/dto"
+	"auth_service/internal/usecases"
+	"github.com/gin-gonic/gin"
 )
+
+type usernameCheckAuthUsecase struct {
+	usecases.AuthUsecaseInterface
+	available bool
+	username  string
+	err       error
+}
+
+func (f *usernameCheckAuthUsecase) CheckUsername(_ context.Context, username string) (bool, error) {
+	f.username = username
+	return f.available, f.err
+}
+
+func TestCheckUsernameRouteReturnsAvailability(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	checker := &usernameCheckAuthUsecase{available: true}
+	controller := NewAuthController(checker, nil, nil, healthTestLogger{}, false, "")
+	router := gin.New()
+	controller.Route(router.Group("/api/v1"))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/check-username?username=available-name", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	var body struct {
+		Success bool                             `json:"success"`
+		Data    dto.UsernameAvailabilityResponse `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !body.Success || !body.Data.Available || body.Data.Username != "available-name" || checker.username != "available-name" {
+		t.Fatalf("unexpected username availability response: %+v", body)
+	}
+}
+
+func TestCheckUsernameRouteRejectsInvalidUsername(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	checker := &usernameCheckAuthUsecase{err: domain.ErrInvalidUsername}
+	controller := NewAuthController(checker, nil, nil, healthTestLogger{}, false, "")
+	router := gin.New()
+	controller.Route(router.Group("/api/v1"))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/check-username?username=%20%20", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "username") {
+		t.Fatalf("status = %d, want %d; body = %s", response.Code, http.StatusBadRequest, response.Body.String())
+	}
+}
 
 func TestBuildGoogleFrontendCallbackURL(t *testing.T) {
 	callbackURL, err := buildGoogleFrontendCallbackURL(

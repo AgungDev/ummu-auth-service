@@ -65,6 +65,10 @@ func (uc *authUsecase) Register(ctx context.Context, req dto.UserRegisterRequest
 	return uc.userUsecase.Register(ctx, req)
 }
 
+func (uc *authUsecase) CheckUsername(ctx context.Context, username string) (bool, error) {
+	return uc.userUsecase.CheckUsername(ctx, username)
+}
+
 func (uc *authUsecase) Login(ctx context.Context, req dto.UserLoginRequest) (*dto.AuthLoginResponse, error) {
 	user, err := uc.userUsecase.Login(ctx, req)
 	if err != nil {
@@ -381,6 +385,13 @@ func (uc *authUsecase) GetUserProfile(ctx context.Context, userID uuid.UUID) (*d
 		Email:    user.Email,
 		Status:   user.Status,
 	}, nil
+}
+
+func (uc *authUsecase) UpdateUserAccount(ctx context.Context, userID uuid.UUID, req dto.UserUpdateRequest) (*dto.UserResponse, error) {
+	if err := uc.userUsecase.Update(ctx, userID, req); err != nil {
+		return nil, err
+	}
+	return uc.GetUserProfile(ctx, userID)
 }
 
 func (uc *authUsecase) CheckPermission(ctx context.Context, subject string, permission string) (bool, error) {

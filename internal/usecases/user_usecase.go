@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"strings"
 	"unicode/utf8"
 
 	"auth_service/internal/domain"
@@ -35,7 +36,7 @@ func (uc *userUsecase) Register(ctx context.Context, req dto.UserRegisterRequest
 		return nil, err
 	}
 	if existingUser != nil {
-		return nil, errors.New("username already exists")
+		return nil, domain.ErrUsernameAlreadyExists
 	}
 
 	// Check if email already exists
@@ -168,6 +169,17 @@ func (uc *userUsecase) GetByUsername(ctx context.Context, username string) (*dom
 	return uc.userRepo.FindByUsername(ctx, username)
 }
 
+func (uc *userUsecase) CheckUsername(ctx context.Context, username string) (bool, error) {
+	if err := validateUsername(username); err != nil {
+		return false, err
+	}
+	user, err := uc.userRepo.FindByUsername(ctx, username)
+	if err != nil {
+		return false, err
+	}
+	return user == nil, nil
+}
+
 // GetAll retrieves all users
 func (uc *userUsecase) GetAll(ctx context.Context) ([]domain.User, error) {
 	return uc.userRepo.FindAll(ctx)
@@ -178,7 +190,27 @@ func (uc *userUsecase) Update(ctx context.Context, id uuid.UUID, req dto.UserUpd
 	user := &domain.User{
 		Email: req.Email,
 	}
+	if req.Username != nil {
+		if err := validateUsername(*req.Username); err != nil {
+			return err
+		}
+		existingUser, err := uc.userRepo.FindByUsername(ctx, *req.Username)
+		if err != nil {
+			return err
+		}
+		if existingUser != nil && existingUser.ID != id {
+			return domain.ErrUsernameAlreadyExists
+		}
+		user.Username = *req.Username
+	}
 	return uc.userRepo.Update(ctx, id, user)
+}
+
+func validateUsername(username string) error {
+	if strings.TrimSpace(username) == "" || utf8.RuneCountInString(username) > 64 {
+		return domain.ErrInvalidUsername
+	}
+	return nil
 }
 
 // Delete removes a user

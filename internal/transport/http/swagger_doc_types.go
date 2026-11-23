@@ -1,5 +1,7 @@
 package http
 
+import "auth_service/internal/domain/dto"
+
 type RegisterRequest struct {
 	Username string `json:"username" example:"johndoe"`
 	Email    string `json:"email" example:"john.doe@example.com"`
@@ -29,6 +31,12 @@ type UserResponse struct {
 	Username string `json:"username" example:"johndoe"`
 	Email    string `json:"email" example:"john.doe@example.com"`
 	Status   string `json:"status" example:"active"`
+}
+
+type UsernameAvailabilityResponse struct {
+	Success bool                             `json:"success"`
+	Message string                           `json:"message"`
+	Data    dto.UsernameAvailabilityResponse `json:"data"`
 }
 
 type ErrorResponse struct {

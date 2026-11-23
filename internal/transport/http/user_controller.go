@@ -116,6 +116,14 @@ func (c *userController) Update(ctx *gin.Context) {
 
 	if err := c.userUsecase.Update(ctx.Request.Context(), userID, req); err != nil {
 		c.logger.Error(correlationID, "", "anonymous", "user update failed: "+err.Error())
+		if errors.Is(err, domain.ErrInvalidUsername) {
+			JSONError(ctx, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errors.Is(err, domain.ErrUsernameAlreadyExists) {
+			JSONError(ctx, http.StatusConflict, err.Error())
+			return
+		}
 		JSONError(ctx, http.StatusInternalServerError, err.Error())
 		return
 	}

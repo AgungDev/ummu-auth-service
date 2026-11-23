@@ -79,7 +79,7 @@ Singkatan header pada tabel endpoint:
 
 | Area | Endpoint | Access token |
 |---|---|---|
-| Registrasi, login, refresh, introspeksi | `/api/v1/auth/*` | Tidak |
+| Cek username, registrasi, login, refresh, introspeksi | `/api/v1/auth/*` | Tidak |
 | Profil dan authorization pengguna aktif | `/api/v1/auth/me`, `/api/v1/auth/check-permission`, `/api/v1/auth/permissions`, `/api/v1/auth/logout`, `/api/v1/auth/authorize` | Ya |
 | Manajemen user, role, permission, dan client | `/api/v1/users/*`, `/api/v1/roles/*`, `/api/v1/permissions/*`, `/api/v1/clients/*` | Ya |
 | Pertukaran token OAuth | `/api/v1/oauth/token` | Tidak; perlu client credentials |
@@ -98,6 +98,29 @@ principal type, dan audience `auth-service`. Endpoint manajemen juga memeriksa
 permission RBAC yang sesuai; API Gateway bukan pengganti pemeriksaan tersebut.
 
 ## 4. Authentication API
+
+### Ketersediaan username
+
+| Method | Path | Header | Parameter | Response sukses |
+|---|---|---|---|---|
+| `GET` | `/api/v1/auth/check-username?username={username}` | - | Query `username` | HTTP `200`, envelope ketersediaan username |
+
+Endpoint publik ini dapat dipakai sebelum registrasi. Username wajib berisi
+1-64 karakter dan tidak boleh hanya whitespace. Response hanya mengembalikan
+username yang diminta dan boolean `available`; informasi akun lain tidak
+disertakan. Username yang sudah dipakai tetap menghasilkan HTTP `200` dengan
+`available: false`; input tidak valid menghasilkan `400`.
+
+```json
+{
+  "success": true,
+  "message": "username availability checked",
+  "data": {
+    "username": "alice",
+    "available": true
+  }
+}
+```
 
 ### 4.1 Registrasi akun lokal
 
@@ -450,10 +473,15 @@ Create memakai body yang sama dengan registrasi lokal:
 }
 ```
 
-Update menerima:
+Update menerima `email`, `username`, atau keduanya. Username opsional,
+panjangnya 1-64 karakter, dan harus unik. Username yang sama dengan username
+user saat ini diperbolehkan; username milik user lain menghasilkan HTTP
+`409 Conflict`, sedangkan username kosong/whitespace atau lebih dari 64
+karakter menghasilkan HTTP `400`.
 
 ```json
 {
+  "username": "alice_updated",
   "email": "alice@example.com"
 }
 ```
