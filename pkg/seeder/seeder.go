@@ -56,7 +56,7 @@ func SeedDummyData(db *gorm.DB) error {
 			IsConfidential:   true,
 			Status:           "active",
 			Grants:           []domain.ClientGrant{{GrantType: "client_credentials"}},
-			Scopes:           []domain.ClientScope{{Scope: "student:read"}},
+			Scopes:           []domain.ClientScope{{Scope: "siak:mcampus:read siak:academic:read siak:academic:write"}},
 			Audiences:        []domain.ClientAudience{{Audience: "siak-legacy-api"}},
 		}
 		if err := db.Create(client).Error; err != nil {
@@ -99,6 +99,9 @@ func SeedDummyData(db *gorm.DB) error {
 	}
 
 	permissionDefinitions := []domain.Permission{
+		{Code: "siak:academic:read", Name: "Lihat mahasiswa Siak Legacy", Description: "Melihat data mahasiswa sesuai siak legacy"},
+		{Code: "siak:academic:write", Name: "Buat atau ubah mahasiswa Siak Legacy", Description: "Membuat atau mengubah data mahasiswa Siak Legacy"},
+		{Code: "siak:mcampus:read", Name: "Akses Siak Mcampus", Description: "Mengakses informasi Siak Mcampus"},
 		{Code: "student:read", Name: "Lihat mahasiswa", Description: "Melihat data mahasiswa sesuai scope"},
 		{Code: "student:create", Name: "Buat mahasiswa", Description: "Membuat data mahasiswa"},
 		{Code: "student:update", Name: "Ubah mahasiswa", Description: "Memperbarui data mahasiswa"},
