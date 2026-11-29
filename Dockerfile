@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:tip-alpine3.22 AS builder
+FROM golang:1.26-alpine3.22 AS builder
 
 WORKDIR /app
 COPY go.mod go.sum ./

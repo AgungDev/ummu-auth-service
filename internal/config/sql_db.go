@@ -2,24 +2,35 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"time"
 
 	loggerpkg "auth_service/pkg/logger"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 // ConnectDB opens a connection to the Postgres database with retry logic.
 // This helps when the DB container is still starting while the service tries to connect.
-func ConnectDB(dsn, serviceName, serviceVersion, environment string) (*gorm.DB, error) {
+func ConnectDB(dsn, serviceName, serviceVersion, environment string, structuredLogger *slog.Logger) (*gorm.DB, error) {
+	gormLogger, err := loggerpkg.NewGormLoggerWithSlog(
+		structuredLogger,
+		serviceName,
+		serviceVersion,
+		environment,
+		gormlogger.Info,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("initialize database logger: %w", err)
+	}
+
 	var db *gorm.DB
-	var err error
 
 	maxAttempts := 10
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
-			Logger: loggerpkg.NewGormLogger(serviceName, serviceVersion, environment, logger.Info),
+			Logger: gormLogger,
 		})
 		if err == nil {
 			sqlDB, err2 := db.DB()

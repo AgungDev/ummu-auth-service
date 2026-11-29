@@ -33,6 +33,17 @@ func NewLogger(serviceName, serviceVersion, environment string) Logger {
 	})
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
+	return newLogger(logger, serviceName, serviceVersion, environment)
+}
+
+func NewLoggerWithSlog(logger *slog.Logger, serviceName, serviceVersion, environment string) (Logger, error) {
+	if logger == nil {
+		return nil, fmt.Errorf("slog logger is required")
+	}
+	return newLogger(logger, serviceName, serviceVersion, environment), nil
+}
+
+func newLogger(logger *slog.Logger, serviceName, serviceVersion, environment string) Logger {
 	return &loggerImpl{
 		logger:         logger,
 		serviceName:    serviceName,

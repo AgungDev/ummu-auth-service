@@ -24,8 +24,19 @@ type GormLogger struct {
 
 func NewGormLogger(serviceName, serviceVersion, environment string, level gormlogger.LogLevel) gormlogger.Interface {
 	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{AddSource: false})
+	return newGormLogger(slog.New(handler), serviceName, serviceVersion, environment, level)
+}
+
+func NewGormLoggerWithSlog(baseLogger *slog.Logger, serviceName, serviceVersion, environment string, level gormlogger.LogLevel) (gormlogger.Interface, error) {
+	if baseLogger == nil {
+		return nil, errors.New("slog logger is required")
+	}
+	return newGormLogger(baseLogger, serviceName, serviceVersion, environment, level), nil
+}
+
+func newGormLogger(baseLogger *slog.Logger, serviceName, serviceVersion, environment string, level gormlogger.LogLevel) *GormLogger {
 	return &GormLogger{
-		logger:         slog.New(handler),
+		logger:         baseLogger,
 		serviceName:    serviceName,
 		serviceVersion: serviceVersion,
 		environment:    environment,

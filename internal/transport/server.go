@@ -10,14 +10,23 @@ import (
 	"auth_service/internal/usecases"
 	loggerpkg "auth_service/pkg/logger"
 	seederpkg "auth_service/pkg/seeder"
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+type Dependencies struct {
+	Logger         loggerpkg.Logger
+	SlogLogger     *slog.Logger
+	HTTPMiddleware gin.HandlerFunc
+}
 
 type Server struct {
 	engine          *gin.Engine
@@ -25,6 +34,7 @@ type Server struct {
 	cfg             *config.Config
 	logger          loggerpkg.Logger
 	database        *sql.DB
+	httpMiddleware  gin.HandlerFunc
 	securityService security.SecurityService
 	googleOIDC      services.GoogleOIDCService
 
@@ -44,14 +54,29 @@ type Server struct {
 }
 
 // NewServer initializes dependencies from config and returns a ready server.
-func NewServer(cfg *config.Config) (*Server, error) {
+func NewServer(cfg *config.Config, dependencies Dependencies) (*Server, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("config cannot be nil")
+	}
+	if dependencies.Logger == nil {
+		return nil, fmt.Errorf("application logger dependency is required")
+	}
+	if dependencies.SlogLogger == nil {
+		return nil, fmt.Errorf("structured logger dependency is required")
+	}
+	if dependencies.HTTPMiddleware == nil {
+		return nil, fmt.Errorf("HTTP telemetry middleware dependency is required")
 	}
 
 	// Connect to database
 	dsn := config.GenerateDSN(cfg)
-	db, err := config.ConnectDB(dsn, cfg.AppConfig.Name, cfg.AppConfig.Version, cfg.AppConfig.Environment)
+	db, err := config.ConnectDB(
+		dsn,
+		cfg.AppConfig.ServiceName,
+		cfg.AppConfig.Version,
+		cfg.AppConfig.Environment,
+		dependencies.SlogLogger,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -62,6 +87,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 
 	if cfg.AppConfig.Environment == "development" {
 		if err := seederpkg.SeedDummyData(db); err != nil {
+			if closeErr := sqlDB.Close(); closeErr != nil {
+				err = errors.Join(err, fmt.Errorf("close database after seed failure: %w", closeErr))
+			}
 			return nil, fmt.Errorf("failed to seed development data: %w", err)
 		}
 	}
@@ -75,11 +103,14 @@ func NewServer(cfg *config.Config) (*Server, error) {
 
 	// Initialize shared services
 	securityService := security.NewSecurityService(cfg.JWTConfig)
-	logSvc := loggerpkg.NewLogger(cfg.AppConfig.Name, cfg.AppConfig.Version, cfg.AppConfig.Environment)
+	logSvc := dependencies.Logger
 	var googleOIDC services.GoogleOIDCService
 	if cfg.GoogleOIDCConfig.ClientID != "" || cfg.GoogleOIDCConfig.ClientSecret != "" {
 		googleOIDC, err = services.NewGoogleOIDCService(cfg.GoogleOIDCConfig)
 		if err != nil {
+			if closeErr := sqlDB.Close(); closeErr != nil {
+				err = errors.Join(err, fmt.Errorf("close database after OIDC initialization failure: %w", closeErr))
+			}
 			return nil, fmt.Errorf("failed to initialize Google OIDC service: %w", err)
 		}
 	}
@@ -101,8 +132,10 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	gin.DebugPrintRouteFunc = func(httpMethod, absolutePath, handlerName string, nuHandlers int) {}
 	gin.DebugPrintFunc = func(format string, args ...interface{}) {}
 	engine := gin.New()
-	engine.Use(gin.Recovery())
 	if err := engine.SetTrustedProxies(nil); err != nil {
+		if closeErr := sqlDB.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close database after router initialization failure: %w", closeErr))
+		}
 		return nil, fmt.Errorf("failed to set trusted proxies: %w", err)
 	}
 	host := fmt.Sprintf(":%s", cfg.AppConfig.Port)
@@ -113,6 +146,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		cfg:                  cfg,
 		logger:               logSvc,
 		database:             sqlDB,
+		httpMiddleware:       dependencies.HTTPMiddleware,
 		securityService:      securityService,
 		googleOIDC:           googleOIDC,
 		userRepository:       userRepository,
@@ -130,7 +164,11 @@ func NewServer(cfg *config.Config) (*Server, error) {
 
 // initRoutes initializes all routes and controllers
 func (s *Server) initRoutes() {
-	s.engine.Use(gin.Recovery(), middleware_http.RequestLoggerMiddleware(s.logger))
+	s.engine.Use(
+		middleware_http.RequestLoggerMiddleware(s.logger),
+		s.httpMiddleware,
+		gin.Recovery(),
+	)
 	rg := s.engine.Group("/api/v1")
 
 	healthCtrl := controllersAPI.NewHealthController(
@@ -191,11 +229,41 @@ func (s *Server) initRoutes() {
 	})
 }
 
-// Run starts the server
-func (s *Server) Run() {
+// Run starts the server and shuts it down when the context is cancelled.
+func (s *Server) Run(ctx context.Context) error {
 	s.initRoutes()
 	s.logger.Info("", "", "", "service started", slog.String("port", s.cfg.AppConfig.Port))
-	if err := s.engine.Run(s.host); err != nil {
-		panic(fmt.Errorf("server failed to run on %s: %v", s.host, err))
+
+	server := &http.Server{
+		Addr:              s.host,
+		Handler:           s.engine,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErrors:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("server failed to run on %s: %w", s.host, err)
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownContext); err != nil {
+			return fmt.Errorf("gracefully shut down server: %w", err)
+		}
+		return nil
+	}
+}
+
+func (s *Server) Close() error {
+	if s.database == nil {
+		return nil
+	}
+	return s.database.Close()
 }

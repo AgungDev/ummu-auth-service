@@ -20,6 +20,7 @@ type DBConfig struct {
 
 type AppConfig struct {
 	Name        string
+	ServiceName string
 	Port        string
 	Version     string
 	Environment string
@@ -68,6 +69,10 @@ func (c *Config) setConfig() error {
 
 	// AppConfig
 	c.AppConfig.Name = viper.GetString("APP_NAME")
+	c.AppConfig.ServiceName = viper.GetString("APP_SERVICE_NAME")
+	if c.AppConfig.ServiceName == "" {
+		c.AppConfig.ServiceName = "auth-service"
+	}
 	c.AppConfig.Port = viper.GetString("APP_PORT")
 	c.AppConfig.Version = viper.GetString("APP_VERSION")
 	c.AppConfig.Environment = viper.GetString("APP_ENV")

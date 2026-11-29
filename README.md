@@ -26,7 +26,7 @@ Konfigurasi database dan akun dummy lokal tersedia di
 
 Tech stack utama:
 
-* Golang (minimal Go 1.20)
+* Golang 1.26+
 * Clean Architecture (domain/usecase/repository/controller)
 * GORM (ORM, PostgreSQL)
 * OAuth client credentials untuk komunikasi antarlayanan; password grant tidak didukung
@@ -184,6 +184,8 @@ Contoh claims minimal:
 ## Contoh .env (development)
 
 ```
+APP_NAME=UMMU Auth Service
+APP_SERVICE_NAME=auth-service
 APP_ENV=development
 APP_PORT=8080
 DATABASE_URL=postgres://auth:password@db:5432/authdb?sslmode=disable
@@ -192,6 +194,11 @@ JWT_PUBLIC_KEY_PATH=/run/secrets/jwt_public.pem
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=30
 SIG_KEY_ALGO=RS256
+OTEL_LOGS_EXPORTER=otlp
+OTEL_TRACES_EXPORTER=otlp
+OTEL_METRICS_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
 Untuk mengaktifkan Google OIDC, isi `GOOGLE_CLIENT_ID` dan
@@ -243,6 +250,34 @@ authorization; migration berikutnya menormalkan kode permission legacy.
    Setelah mengubah source code, jalankan kembali perintah tersebut agar image
    aplikasi dibangun ulang. Log aplikasi dapat dilihat dengan
    `docker compose logs -f auth_service`.
+
+## Observability OpenTelemetry
+
+Auth Service mengirim log, trace HTTP, dan metrik request ke OpenTelemetry
+Collector melalui OTLP HTTP. Service harus berjalan pada Docker network yang
+sama dengan Collector (`auth-service_auth_net`). Identitas resource diatur oleh
+`APP_SERVICE_NAME`; instrumentasi Gin mencatat route template, status, dan
+durasi request tanpa merekam query string.
+
+Variabel `OTEL_LOGS_EXPORTER`, `OTEL_TRACES_EXPORTER`, dan
+`OTEL_METRICS_EXPORTER` menerima `otlp` atau `none`. Endpoint default Compose
+adalah `http://otel-collector:4318`; gunakan `http/protobuf` untuk protokolnya.
+Contoh lengkap tersedia di [`.env.example`](.env.example).
+
+Pastikan Auth Service dan Collector sudah terhubung ke network tersebut.
+Panduan menjalankan stack ada di
+[`api-getway/docs/observability.md`](../api-getway/docs/observability.md).
+Untuk menerapkan perubahan aplikasi:
+
+```powershell
+docker compose -f .\auth-service\docker-compose.yml up -d --build --force-recreate auth_service
+```
+
+Cari log pada Grafana Explore dengan selector
+`{service_name="auth-service"}`. Trace tampil di Jaeger dan metrik request
+`http.server.request.duration` pada Prometheus/Grafana. Jika data belum muncul,
+periksa konfigurasi exporter, log container `auth_service`, dan pastikan
+Collector serta Auth Service tetap terhubung ke network Auth.
 
 ---
 
